@@ -391,7 +391,8 @@ Private Function AutoRuleKeepsStart(ByVal WordStart As Long, ByRef RuleInfo As S
     Return 0
 End Function
 
-Declare Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger) As Long
+Declare Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger, _
+    ByVal CheckRight As Long = 0) As Long
 Declare Sub AutoSwitchStartCheck()
 
 ' Клавиша слова попала в буфер: если в слове ровно три клавиши - проверка
@@ -421,7 +422,7 @@ Sub AutoSwitchStartCheck()
     ' перед ним пробел или начало строки - это начало слова; если буквы -
     ' слово проверится после пробела
     If WordStart = 0 And WordInsideText <> 0 Then
-        If AutoReadWordStart(3, SourceHandle) = 0 Then Exit Sub
+        If AutoReadWordStart(3, SourceHandle, 1) = 0 Then Exit Sub
         If WordKeyCount <> 3 Then Exit Sub
     End If
     Dim TargetWindow As Any Ptr = WordWindow
@@ -485,8 +486,13 @@ End Sub
 ' после пробела) и дописывает в начало буфера клавиши недостающего начала
 ' (раскладка - как у слова в буфере). Нажатия пользователя в это время
 ' задерживаются (kbhook.bi); послать их потом - AutoSwitchWord.
+' CheckRight (проверка третьей буквы): сначала Right, и в копию попадает
+' знак после каретки; если это буква, набранное - начало или середина
+' слова, которое уже было в окне («фтп» перед «тп» в поле с именем файла),
+' и ранняя проверка не нужна. Каретка возвращается на место (Right, Left).
 ' Возвращает 1, если в буфере теперь всё слово.
-Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger) As Long
+Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger, _
+        ByVal CheckRight As Long = 0) As Long
     Dim TypedCount As Long = SpaceIdx
     Dim TypedChars(0 To TypedCount - 1) As UShort
     Dim KeyIdx As Long, CharIdx As Long
@@ -495,13 +501,34 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
     Next
     ActionBusy = 1
     KbHoldStart()
+    If CheckRight Then SendKeyTap(LB_VK_RIGHT)
     SendKeyWithModifiers(LB_VK_CONTROL, LB_VK_SHIFT, LB_VK_LEFT)
     SendWaitPump(20)
     Dim TextChars() As UShort
     Dim CharCount As Long = CopySelectionText(TextChars())
     ' выделение есть только если скопировалось: иначе Right сдвинул бы каретку
     If CharCount > 0 Then SendKeyTap(LB_VK_RIGHT)
+    Dim RightIsLetter As Long = 0
+    If CheckRight AndAlso CharCount > 0 Then
+        ' копия кончается набранным - каретка была в конце текста, Right её
+        ' не сдвинул; иначе последний знак копии - знак после каретки
+        Dim AtTextEnd As Long = IIf(CharCount >= TypedCount, 1, 0)
+        For CharIdx = 0 To TypedCount - 1
+            If AtTextEnd = 0 Then Exit For
+            If TextChars(CharCount - TypedCount + CharIdx) <> TypedChars(CharIdx) Then AtTextEnd = 0
+        Next
+        If AtTextEnd = 0 Then
+            SendKeyTap(LB_VK_LEFT)
+            If TextChars(CharCount - 1) > 32 Then RightIsLetter = 1
+            CharCount -= 1
+        End If
+    End If
     ActionBusy = 0
+    If RightIsLetter Then
+        LogAction("автопереключение: справа от набранного «" & SpellAnsiOf(TypedChars(), 0, TypedCount) _
+            & "» в окне знак «" & SpellAnsiOf(TextChars(), CharCount, 1) & "» - слово продолжается, проверка после пробела")
+        Return 0
+    End If
     If CharCount <= 0 Then
         LogAction("автопереключение: слово начато после перемещения каретки, начало слова не скопировалось - не проверяется")
         Return 0
