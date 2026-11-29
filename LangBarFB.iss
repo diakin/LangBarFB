@@ -14,7 +14,7 @@
 ; ---------------------------------------------------------------------------
 
 ; та же, что APP_VERSION в src\ui\dlg_about.bi
-#define MyAppVersion "1.036"
+#define MyAppVersion "1.037"
 #define MyAppName "LangBarFB"
 #define MyAppURL "https://github.com/diakin/LangBarFB"
 ; имя класса служебного окна (src\ui\tray.bi): по нему программа

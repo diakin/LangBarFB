@@ -491,6 +491,7 @@ End Sub
 ' слова, которое уже было в окне («фтп» перед «тп» в поле с именем файла),
 ' и ранняя проверка не нужна. Каретка возвращается на место (Right, Left).
 ' Возвращает 1, если в буфере теперь всё слово.
+Const AUTOREAD_MAX_STEPS = 200
 Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger, _
         ByVal CheckRight As Long = 0) As Long
     Dim TypedCount As Long = SpaceIdx
@@ -506,8 +507,22 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
     SendWaitPump(20)
     Dim TextChars() As UShort
     Dim CharCount As Long = CopySelectionText(TextChars())
-    ' выделение есть только если скопировалось: иначе Right сдвинул бы каретку
-    If CharCount > 0 Then SendKeyTap(LB_VK_RIGHT)
+    ' выделение снимается Shift+Right столько раз, сколько в нём позиций
+    ' каретки (CR LF - одна): каретка - снова там, где была. Просто Right
+    ' не годится: поле с именем файла в окне сохранения (IrfanView) ставит
+    ' каретку не в конец выделения, а на знак правее его начала, и набор
+    ' продолжался внутри слова. Выделение есть, только если скопировалось.
+    If CharCount > 0 Then
+        Dim CaretSteps As Long = CharCount
+        For CharIdx = 1 To CharCount - 1
+            If TextChars(CharIdx - 1) = 13 AndAlso TextChars(CharIdx) = 10 Then CaretSteps -= 1
+        Next
+        If CaretSteps <= AUTOREAD_MAX_STEPS Then
+            SendKeyWithModifier(LB_VK_SHIFT, LB_VK_RIGHT, CaretSteps)
+        Else
+            SendKeyTap(LB_VK_RIGHT)
+        End If
+    End If
     Dim RightIsLetter As Long = 0
     If CheckRight AndAlso CharCount > 0 Then
         ' копия кончается набранным - каретка была в конце текста, Right её
