@@ -264,9 +264,16 @@ Sub WordBufferFeed(ByRef KeyEvent As KbEvent)
     If WordKeyCount > 0 And ForegroundWindow <> WordWindow Then WordBufferReset()
 
     If VirtualKey = LB_VK_BACK Then
-        If WordKeyCount > 0 Then WordKeyCount -= 1 Else WordEmptyBackspaces += 1
         WordCycleActive = 0
-        WordBackspaced = 1
+        If WordKeyCount > 0 Then
+            WordKeyCount -= 1
+            ' слово стёрто целиком - следующее набирается заново, это не
+            ' правка (перед ним то же, что было перед стёртым)
+            WordBackspaced = IIf(WordKeyCount > 0, 1, 0)
+        Else
+            WordEmptyBackspaces += 1
+            WordBackspaced = 1
+        End If
         Exit Sub
     End If
     ' символ клавиши в раскладке окна: нет символа (стрелки, F1) или
