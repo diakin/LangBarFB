@@ -34,6 +34,14 @@ Private Sub SendFillKey(ByRef KeyInput As LbKeybdInput, ByVal VirtualKey As USho
     KeyInput.InputType = LB_INPUT_KEYBOARD
     KeyInput.wVk = VirtualKey
     KeyInput.wScan = ScanCode
+    ' стрелки, Home/End, PgUp/PgDn, Insert/Delete - расширенные клавиши: без
+    ' флага это клавиши цифрового блока, и при Shift и NumLock Windows
+    ' добавляет свои нажатия Shift (sc=2A), которые хук задерживал вместе с
+    ' нажатиями пользователя
+    Select Case VirtualKey
+    Case &h21 To &h28, &h2D, &h2E
+        Flags Or= LB_KEYEVENTF_EXTENDEDKEY
+    End Select
     KeyInput.dwFlags = Flags
 End Sub
 
@@ -55,6 +63,8 @@ Sub SendHeldKeys()
     For HeldIdx = 0 To HeldCount - 1
         SendFillKey(KeyInputs(HeldIdx), KbHoldVk(HeldIdx), KbHoldScan(HeldIdx), KbHoldFlags(HeldIdx))
         KeyInputs(HeldIdx).dwExtraInfo = KB_REPLAY_MARK
+        ' флаги - как у нажатия пользователя (клавиша цифрового блока остаётся ею)
+        KeyInputs(HeldIdx).dwFlags = KbHoldFlags(HeldIdx)
     Next
     LbSendInput(HeldCount, @KeyInputs(0), SizeOf(LbKeybdInput))
 End Sub
