@@ -491,7 +491,18 @@ End Sub
 ' слова, которое уже было в окне («фтп» перед «тп» в поле с именем файла),
 ' и ранняя проверка не нужна. Каретка возвращается на место (Right, Left).
 ' Возвращает 1, если в буфере теперь всё слово.
+' Сначала проверяется, отдаёт ли окно выделенный текст: Shift+Left,
+' Ctrl+C, Shift+Right (слева от каретки - набранная буква, поэтому
+' выделять есть что; Shift+Right возвращает каретку и там, где Shift не
+' действует). Если не отдаёт (поле игры Walker, класс WALKER), чтения нет:
+' раньше Right и выделение Ctrl+Shift+Left оставались, и следующая буква
+' заменяла выделенное начало слова (журнал 2026-12-04). Окно, которое
+' не отдало текст два раза подряд, запоминается (AutoNoCopyWindow), и в
+' нём чтение больше не пробуется: каждая проба ждёт копию полсекунды.
 Const AUTOREAD_MAX_STEPS = 200
+Const AUTOREAD_NOCOPY_LIMIT = 2
+Dim Shared AutoNoCopyWindow As Any Ptr
+Dim Shared AutoNoCopyCount As Long
 Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger, _
         ByVal CheckRight As Long = 0) As Long
     Dim TypedCount As Long = SpaceIdx
@@ -500,12 +511,32 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
     For KeyIdx = 0 To TypedCount - 1
         TypedChars(KeyIdx) = WordKeyChar(KeyIdx, SourceHandle)
     Next
+    If WordWindow <> 0 AndAlso WordWindow = AutoNoCopyWindow AndAlso AutoNoCopyCount >= AUTOREAD_NOCOPY_LIMIT Then
+        LogAction("автопереключение: слово начато после перемещения каретки, окно не отдаёт выделенный текст - не проверяется")
+        Return 0
+    End If
     ActionBusy = 1
     KbHoldStart()
+    Dim TextChars() As UShort
+    SendKeyWithModifier(LB_VK_SHIFT, LB_VK_LEFT)
+    SendWaitPump(20)
+    Dim ProbeCount As Long = CopySelectionText(TextChars())
+    SendKeyWithModifier(LB_VK_SHIFT, LB_VK_RIGHT)
+    If ProbeCount <= 0 Then
+        ActionBusy = 0
+        If WordWindow <> AutoNoCopyWindow Then
+            AutoNoCopyWindow = WordWindow
+            AutoNoCopyCount = 0
+        End If
+        AutoNoCopyCount += 1
+        LogAction("автопереключение: слово начато после перемещения каретки, окно не отдаёт выделенный текст (Ctrl+C) - не проверяется" _
+            & IIf(AutoNoCopyCount >= AUTOREAD_NOCOPY_LIMIT, ", в этом окне больше не пробуется", ""))
+        Return 0
+    End If
+    If WordWindow = AutoNoCopyWindow Then AutoNoCopyCount = 0
     If CheckRight Then SendKeyTap(LB_VK_RIGHT)
     SendKeyWithModifiers(LB_VK_CONTROL, LB_VK_SHIFT, LB_VK_LEFT)
     SendWaitPump(20)
-    Dim TextChars() As UShort
     Dim CharCount As Long = CopySelectionText(TextChars())
     ' выделение снимается Shift+Right столько раз, сколько в нём позиций
     ' каретки (CR LF - одна): каретка - снова там, где была. Просто Right
@@ -522,6 +553,12 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
         Else
             SendKeyTap(LB_VK_RIGHT)
         End If
+    Else
+        ' пробная копия прошла, а эта нет: выделение, скорее всего, есть -
+        ' Right снимает его (каретка в конце выделения), Left отменяет
+        ' Right перед выделением
+        SendKeyTap(LB_VK_RIGHT)
+        If CheckRight Then SendKeyTap(LB_VK_LEFT)
     End If
     Dim RightIsLetter As Long = 0
     If CheckRight AndAlso CharCount > 0 Then
