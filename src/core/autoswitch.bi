@@ -499,10 +499,42 @@ End Sub
 ' заменяла выделенное начало слова (журнал 2026-12-04). Окно, которое
 ' не отдало текст два раза подряд, запоминается (AutoNoCopyWindow), и в
 ' нём чтение больше не пробуется: каждая проба ждёт копию полсекунды.
+' Окно может отвечать на Ctrl+C позже, чем через полсекунду: тогда копия
+' от прежней пробы приходит во время следующей и читается как её. Поэтому
+' пробная копия должна быть ровно знаком слева от каретки (последняя
+' набранная буква или пробел), а копия после Ctrl+Shift+Left - кончаться
+' набранным; иначе выделение снимается Right, и слово не проверяется
+' (журнал 2026-12-06: пробная копия «к» пришла на секунду позже, копия
+' слова - один знак, Shift+Right один раз оставил выделенным «Тск», и
+' следующие буквы заменили его).
 Const AUTOREAD_MAX_STEPS = 200
 Const AUTOREAD_NOCOPY_LIMIT = 2
 Dim Shared AutoNoCopyWindow As Any Ptr
 Dim Shared AutoNoCopyCount As Long
+
+' Копия кончается набранным: после него только пробелы и переводы строк,
+' а при ExtraAllowed (Right перед выделением) - ещё один любой знак
+Function AutoCopyEndsWithTyped(TextChars() As UShort, ByVal CharCount As Long, _
+        TypedChars() As UShort, ByVal TypedCount As Long, ByVal ExtraAllowed As Long) As Long
+    Dim TextEnd As Long = CharCount
+    While TextEnd > 0 AndAlso TextChars(TextEnd - 1) <= 32
+        TextEnd -= 1
+    Wend
+    Dim TryIdx As Long, CharIdx As Long
+    For TryIdx = 0 To IIf(ExtraAllowed, 1, 0)
+        Dim EndPos As Long = IIf(TryIdx = 0, TextEnd, CharCount - 1)
+        If EndPos - TypedCount < 0 Then Continue For
+        Dim Matches As Long = 1
+        For CharIdx = 0 To TypedCount - 1
+            If TextChars(EndPos - TypedCount + CharIdx) <> TypedChars(CharIdx) Then
+                Matches = 0
+                Exit For
+            End If
+        Next
+        If Matches Then Return 1
+    Next
+    Return 0
+End Function
 Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UInteger, _
         ByVal CheckRight As Long = 0) As Long
     Dim TypedCount As Long = SpaceIdx
@@ -522,6 +554,22 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
     SendWaitPump(20)
     Dim ProbeCount As Long = CopySelectionText(TextChars())
     SendKeyWithModifier(LB_VK_SHIFT, LB_VK_RIGHT)
+    ' знак слева от каретки: пробел (проверка после пробела) или последняя буква
+    Dim ExpectedChar As UShort
+    If WordKeyCount > TypedCount Then
+        ExpectedChar = WordKeyChar(TypedCount, SourceHandle)
+    Else
+        ExpectedChar = TypedChars(TypedCount - 1)
+    End If
+    Dim ProbeText As String
+    If ProbeCount > 0 Then
+        ProbeText = SpellAnsiOf(TextChars(), 0, IIf(ProbeCount > 10, 10, ProbeCount))
+        If ProbeCount <> 1 OrElse (TextChars(0) <> ExpectedChar _
+                AndAlso (ExpectedChar > 32 OrElse TextChars(0) > 32)) Then
+            LogAction("автопереключение: пробная копия «" & ProbeText & "» - не знак слева от каретки (окно копирует с задержкой?)")
+            ProbeCount = 0
+        End If
+    End If
     If ProbeCount <= 0 Then
         ActionBusy = 0
         If WordWindow <> AutoNoCopyWindow Then
@@ -538,6 +586,16 @@ Function AutoReadWordStart(ByVal SpaceIdx As Long, ByVal SourceHandle As UIntege
     SendKeyWithModifiers(LB_VK_CONTROL, LB_VK_SHIFT, LB_VK_LEFT)
     SendWaitPump(20)
     Dim CharCount As Long = CopySelectionText(TextChars())
+    If CharCount > 0 AndAlso AutoCopyEndsWithTyped(TextChars(), CharCount, TypedChars(), TypedCount, CheckRight) = 0 Then
+        ' копия не та (пришла от прежнего Ctrl+C): длина выделения неизвестна
+        SendKeyTap(LB_VK_RIGHT)
+        If CheckRight Then SendKeyTap(LB_VK_LEFT)
+        ActionBusy = 0
+        LogAction("автопереключение: слово начато после перемещения каретки, копия «" _
+            & SpellAnsiOf(TextChars(), IIf(CharCount > 20, CharCount - 20, 0), IIf(CharCount > 20, 20, CharCount)) _
+            & "» не кончается набранным «" & SpellAnsiOf(TypedChars(), 0, TypedCount) & "» - не проверяется")
+        Return 0
+    End If
     ' выделение снимается Shift+Right столько раз, сколько в нём позиций
     ' каретки (CR LF - одна): каретка - снова там, где была. Просто Right
     ' не годится: поле с именем файла в окне сохранения (IrfanView) ставит
