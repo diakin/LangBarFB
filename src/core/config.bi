@@ -33,6 +33,9 @@
 '             0 - не учитывать, 1 - учитывать, действие RULE_KEEP /
 '             RULE_SWITCH; Suggest (0/1), SuggestCount - предлагать правило
 '             после стольких отмен автопереключения подряд
+'  [Exclude]  Count - число программ-исключений; App1..AppN - имя exe
+'             (game.exe): пока активно окно такой программы, клавиши не
+'             перехватываются (exclude.bi)
 '  Настройки LangBarXX (langbarxx.ini) не читаются: у LangBarFB свой ini.
 '
 '  Часть LangBarFB (https://github.com/diakin/LangBarFB), лицензия LGPL-3.0
@@ -90,6 +93,7 @@ Const RULE_PART = 3         ' любая часть слова
 Const RULE_KEEP = 0         ' не переключать
 Const RULE_SWITCH = 1       ' переключать
 Const MAX_RULES = 200
+Const MAX_EXCLUDE_APPS = 100
 
 Type SwitchRule
     RuleText As String      ' сочетание (в кодировке Windows)
@@ -137,6 +141,9 @@ Type AppSettings
     Rule(0 To MAX_RULES - 1) As SwitchRule
     SuggestRule As Long
     SuggestCount As Long
+    ' программы-исключения: имена exe строчными буквами, "|a.exe|b.exe|"
+    ' (пусто - исключений нет)
+    ExcludeApps As String
 End Type
 
 Dim Shared Settings As AppSettings
@@ -163,6 +170,20 @@ Dim Shared SoundEventNames(0 To SOUND_EVENT_COUNT - 1) As ZString * 48 = { _
 Dim Shared SoundDefaults(0 To SOUND_EVENT_COUNT - 1) As ZString * 48 = { _
     "sounds\autocorrect.wav", "sounds\undo.wav", "sounds\autoreplace.wav", "sounds\autoreplace.wav", _
     "sounds\autocorrect.wav", "sounds\undo.wav", "sounds\autoreplace.wav"}
+
+' Имя программы-исключения как в списке: только имя файла, строчными
+' буквами, без кавычек; без расширения - добавляется .exe
+Function ExcludeNormalize(ByRef UserText As String) As String
+    Dim AppName As String = Trim(UserText)
+    AppName = Trim(AppName, Chr(34))
+    Dim SlashPos As Long = InStrRev(AppName, Any "\/")
+    If SlashPos > 0 Then AppName = Mid(AppName, SlashPos + 1)
+    AppName = Trim(LCase(AppName))
+    ' "|" разделяет имена в списке
+    If AppName = "" OrElse InStr(AppName, "|") > 0 Then Return ""
+    If InStr(AppName, ".") = 0 Then AppName &= ".exe"
+    Return AppName
+End Function
 
 Function ConfigFileName() As String
     Return ExePath & "\langbarfb.ini"
@@ -273,6 +294,15 @@ Sub ConfigLoad()
         .SuggestRule = IIf(Val(IniReadIn(RulesFile, "Rules", "Suggest", "1")) <> 0, 1, 0)
         .SuggestCount = ValInt(IniReadIn(RulesFile, "Rules", "SuggestCount", "2"))
         If .SuggestCount < 1 Or .SuggestCount > 99 Then .SuggestCount = 2
+        .ExcludeApps = ""
+        Dim AppTotal As Long = ValInt(IniRead("Exclude", "Count", "0"))
+        If AppTotal > MAX_EXCLUDE_APPS Then AppTotal = MAX_EXCLUDE_APPS
+        For ItemIdx = 1 To AppTotal
+            Dim AppName As String = ExcludeNormalize(IniRead("Exclude", "App" & ItemIdx, ""))
+            If AppName = "" OrElse InStr(.ExcludeApps, "|" & AppName & "|") > 0 Then Continue For
+            If .ExcludeApps = "" Then .ExcludeApps = "|"
+            .ExcludeApps &= AppName & "|"
+        Next
         .Language = LCase(IniRead("General", "Language", ""))
         ' по умолчанию английский, независимо от языка Windows
         If .Language <> "ru" And .Language <> "en" Then .Language = "en"
@@ -335,6 +365,18 @@ Sub ConfigSave()
         Next
         IniWriteIn(RulesFile, "Rules", "Suggest", Str(.SuggestRule))
         IniWriteIn(RulesFile, "Rules", "SuggestCount", Str(.SuggestCount))
+        ' исключения - тоже целиком
+        Dim ExcludeSection As String = "Exclude"
+        LbWritePrivateProfileString(StrPtr(ExcludeSection), 0, 0, StrPtr(FileName))
+        Dim AppCount As Long, AppList As String = .ExcludeApps
+        Dim BarPos As Long = InStr(2, AppList, "|")
+        While BarPos > 0
+            AppCount += 1
+            IniWrite("Exclude", "App" & AppCount, Mid(AppList, 2, BarPos - 2))
+            AppList = Mid(AppList, BarPos)
+            BarPos = InStr(2, AppList, "|")
+        Wend
+        IniWrite("Exclude", "Count", Str(AppCount))
     End With
 End Sub
 

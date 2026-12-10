@@ -18,6 +18,9 @@
 '  копятся в KbHold* - иначе буква заменила бы выделенное слово. Потом
 '  они посылаются заново с меткой KB_REPLAY_MARK (SendHeldKeys, sendkeys.bi),
 '  и хук разбирает их как нажатия пользователя.
+'  Программы-исключения (KbBypassCheck): пока активно окно такой программы
+'  (например, игры), нажатия сразу идут дальше - без фильтра, задержки и
+'  буфера. Проверка - по окну: имя exe ищется, только когда окно сменилось.
 '  Хук мыши (WH_MOUSE_LL) только сообщает о нажатии кнопки: после щелчка
 '  каретка могла уйти, и набранное слово для Break сбрасывается.
 '
@@ -50,6 +53,9 @@ End Type
 
 ' Фильтр: 1 - проглотить нажатие. Вызывается внутри обработчика хука.
 Type KbFilterFn As Function(ByRef KeyEvent As KbEvent) As Long
+' Окно программы-исключения: 1 - нажатия в нём не перехватывать.
+' Вызывается внутри обработчика хука, только при смене активного окна.
+Type KbBypassFn As Function(ByVal WindowHandle As Any Ptr) As Long
 
 Const KB_QUEUE_SIZE = 256
 
@@ -66,6 +72,13 @@ Dim Shared KbTotalHookMicros As LongInt
 Dim Shared KbHookCalls As LongInt
 Dim Shared KbCounterFreq As LongInt
 Dim Shared KbKeyFilter As KbFilterFn
+Dim Shared KbBypassCheck As KbBypassFn
+' окно, для которого последний раз решали, и решение (1 - не перехватывать)
+Dim Shared KbBypassWindow As Any Ptr
+Dim Shared KbBypassOn As Long
+' окну хука приходит это сообщение, когда перехват выключился (WParam 1)
+' или включился снова (0)
+Dim Shared KbBypassNotifyMessage As ULong
 ' Caps Lock ведётся по нажатиям: состояние чужого окна иначе не узнать
 Dim Shared KbCapsOn As Long
 Dim Shared KbCapsHeld As Long
@@ -156,6 +169,18 @@ Function KbCurrentModifiers() As ULong
     Return Modifiers
 End Function
 
+' Caps Lock по нажатию, дошедшему до Windows; повтор при удержании не
+' переключает
+Private Sub KbTrackCaps(ByRef KeyEvent As KbEvent)
+    If KeyEvent.VirtualKey <> LB_VK_CAPITAL Then Exit Sub
+    If KeyEvent.IsKeyUp Then
+        KbCapsHeld = 0
+    ElseIf KbCapsHeld = 0 Then
+        KbCapsHeld = 1
+        KbCapsOn Xor= 1
+    End If
+End Sub
+
 Private Function KbHookProc stdcall (ByVal HookCode As Long, _
         ByVal WParam As UInteger, ByVal LParam As Integer) As Integer
     If HookCode = LB_HC_ACTION Then
@@ -199,17 +224,29 @@ Private Function KbHookProc stdcall (ByVal HookCode As Long, _
             KbHookCalls += 1
             Return 1
         End If
+        ' окно программы-исключения: нажатие идёт дальше как есть
+        If KbBypassCheck <> 0 Then
+            Dim ActiveWindow As Any Ptr = LbGetForegroundWindow()
+            If ActiveWindow <> KbBypassWindow Then
+                KbBypassWindow = ActiveWindow
+                Dim BypassBefore As Long = KbBypassOn
+                KbBypassOn = KbBypassCheck(ActiveWindow)
+                ' набранное до и после окна-исключения - разные слова
+                If KbBypassOn <> BypassBefore AndAlso KbNotifyWindow <> 0 AndAlso KbBypassNotifyMessage <> 0 Then
+                    LbPostMessage(KbNotifyWindow, KbBypassNotifyMessage, KbBypassOn, 0)
+                End If
+            End If
+            If KbBypassOn Then
+                KbTrackCaps(KeyEvent)
+                KbHookCalls += 1
+                Return LbCallNextHookEx(KbHookHandle, HookCode, WParam, LParam)
+            End If
+        Else
+            KbBypassOn = 0
+        End If
         If KbKeyFilter <> 0 Then KeyEvent.IsSwallowed = KbKeyFilter(KeyEvent)
         ' Caps Lock переключается, только если нажатие дошло до Windows
-        If KeyEvent.VirtualKey = LB_VK_CAPITAL And KeyEvent.IsSwallowed = 0 Then
-            ' повтор при удержании Caps Lock не переключает
-            If KeyEvent.IsKeyUp Then
-                KbCapsHeld = 0
-            ElseIf KbCapsHeld = 0 Then
-                KbCapsHeld = 1
-                KbCapsOn Xor= 1
-            End If
-        End If
+        If KeyEvent.IsSwallowed = 0 Then KbTrackCaps(KeyEvent)
 
         Dim NextHead As Long = (KbQueueHead + 1) Mod KB_QUEUE_SIZE
         If NextHead = KbQueueTail Then
@@ -310,6 +347,12 @@ Function KbHookWatch() As Long
     KbReinstallCount += 1
     Return 1
 End Function
+
+' Список исключений поменялся: решение для текущего окна принять заново
+Sub KbBypassReset()
+    KbBypassWindow = 0
+    KbBypassOn = 0
+End Sub
 
 ' Достаёт следующее нажатие из буфера; 0 - буфер пуст
 Function KbHookTakeEvent(ByRef EventOut As KbEvent) As Long

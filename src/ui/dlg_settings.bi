@@ -11,6 +11,8 @@
 '  Звуки            - события с галками, файл каждого, сигнал динамика
 '  Автопереключение - какие слова не трогать, папка словарей Hunspell
 '  Правила переключения - список правил и окно правила (rules.bi)
+'  Исключения       - программы, в окнах которых клавиши не перехватываются
+'                     (exclude.bi)
 '
 '  Окно правит копию настроек (EditSettings); «OK» и «Применить» переносят
 '  её в Settings, пишут ini и вызывают SettingsOnApply.
@@ -43,6 +45,7 @@ Dim Shared HotkeysPage As QPANEL
 Dim Shared SoundsPage As QPANEL
 Dim Shared AutoPage As QPANEL
 Dim Shared RulesPage As QPANEL
+Dim Shared ExcludePage As QPANEL
 Dim Shared OkButton As QBUTTON
 Dim Shared CancelButton As QBUTTON
 Dim Shared ApplyButton As QBUTTON
@@ -110,6 +113,16 @@ Dim Shared DeleteRuleButton As QBUTTON
 Dim Shared SuggestRuleCheck As QCHECKBOX
 Dim Shared SuggestCountEdit As QEDIT
 Dim Shared SuggestCountLabel As QLABEL
+
+' Исключения
+Dim Shared ExcludeNote As QLABEL
+Dim Shared ExcludeList As QLISTBOX
+Dim Shared ExcludeEditLabel As QLABEL
+Dim Shared ExcludeEdit As QEDIT
+Dim Shared AddExcludeButton As QBUTTON
+Dim Shared BrowseExcludeButton As QBUTTON
+Dim Shared DeleteExcludeButton As QBUTTON
+Dim Shared ExcludeDialog As QOPENDIALOG
 
 ' окно правила (добавить / изменить)
 Dim Shared RuleForm As QFORM
@@ -221,6 +234,22 @@ Private Sub FillRulesView()
     RulesView.ItemIndex = KeepIdx
 End Sub
 
+' Список исключений из EditSettings.ExcludeApps ("|a.exe|b.exe|")
+Private Sub FillExcludeList()
+    Dim KeepIdx As Long = ExcludeList.ItemIndex
+    ExcludeList.Clear
+    Dim AppList As String = EditSettings.ExcludeApps
+    Dim BarPos As Long = InStr(2, AppList, "|")
+    While BarPos > 0
+        ExcludeList.AddItems(Mid(AppList, 2, BarPos - 2))
+        AppList = Mid(AppList, BarPos)
+        BarPos = InStr(2, AppList, "|")
+    Wend
+    If KeepIdx >= ExcludeList.ItemCount Then KeepIdx = ExcludeList.ItemCount - 1
+    If KeepIdx < 0 And ExcludeList.ItemCount > 0 Then KeepIdx = 0
+    ExcludeList.ItemIndex = KeepIdx
+End Sub
+
 Private Sub FillForm()
     AutoStartCheck.Checked = EditSettings.AutoStart
     AutoSwitchCheck.Checked = EditSettings.AutoSwitch
@@ -253,6 +282,8 @@ Private Sub FillForm()
     FillHotkeyView()
     FillSoundView()
     FillRulesView()
+    ExcludeEdit.Text = ""
+    FillExcludeList()
 End Sub
 
 ' Галки и переключатели - в EditSettings (сочетания и файлы туда пишут
@@ -291,8 +322,15 @@ Private Sub ReadForm()
     Next
 End Sub
 
+Declare Function AddExcludeApp(ByRef UserText As String) As Long
+
 Private Sub ApplyEdits()
     ReadForm()
+    ' имя набрали, а «Добавить» не нажали
+    If Trim(ExcludeEdit.Text) <> "" AndAlso ExcludeList.ItemCount < MAX_EXCLUDE_APPS Then
+        AddExcludeApp(ExcludeEdit.Text)
+        ExcludeEdit.Text = ""
+    End If
     Settings = EditSettings
     ConfigSave()
     If SettingsOnApply <> 0 Then SettingsOnApply()
@@ -308,6 +346,7 @@ Private Sub OnSectionClick()
     SoundsPage.Visible = IIf(SectionIdx = 3, 1, 0)
     AutoPage.Visible = IIf(SectionIdx = 4, 1, 0)
     RulesPage.Visible = IIf(SectionIdx = 5, 1, 0)
+    ExcludePage.Visible = IIf(SectionIdx = 6, 1, 0)
 End Sub
 
 Private Sub OnOkClick()
@@ -571,6 +610,58 @@ Private Sub OnDeleteRuleClick()
     FillRulesView()
 End Sub
 
+' --- исключения ---
+
+' Добавляет имя в EditSettings.ExcludeApps; 0 - имя пустое или уже есть
+Function AddExcludeApp(ByRef UserText As String) As Long
+    Dim AppName As String = ExcludeNormalize(UserText)
+    If AppName = "" Then Return 0
+    If InStr(EditSettings.ExcludeApps, "|" & AppName & "|") > 0 Then Return 0
+    If EditSettings.ExcludeApps = "" Then EditSettings.ExcludeApps = "|"
+    EditSettings.ExcludeApps &= AppName & "|"
+    FillExcludeList()
+    ExcludeList.ItemIndex = ExcludeList.ItemCount - 1
+    Return 1
+End Function
+
+Private Function ExcludeIsFull() As Long
+    If ExcludeList.ItemCount < MAX_EXCLUDE_APPS Then Return 0
+    LbMessageBox(Cast(Any Ptr, SettingsForm.Handle), Tr("Программ-исключений не может быть больше ") _
+        & MAX_EXCLUDE_APPS & ".", "LangBarFB", LB_MB_ICONWARNING)
+    Return 1
+End Function
+
+Private Sub OnAddExcludeClick()
+    If Trim(ExcludeEdit.Text) = "" Then
+        ExcludeEdit.SetFocus
+        Exit Sub
+    End If
+    If ExcludeIsFull() Then Exit Sub
+    AddExcludeApp(ExcludeEdit.Text)
+    ExcludeEdit.Text = ""
+End Sub
+
+Private Sub OnBrowseExcludeClick()
+    If ExcludeIsFull() Then Exit Sub
+    ExcludeDialog.Caption = Tr("Программа-исключение")
+    ExcludeDialog.Filter = Tr("Программы (*.exe)|*.exe|Все файлы (*.*)|*.*")
+    ExcludeDialog.FileName = ""
+    If ExcludeDialog.Execute() = 0 Then Exit Sub
+    AddExcludeApp(ExcludeDialog.FileName)
+End Sub
+
+Private Sub OnDeleteExcludeClick()
+    Dim ItemIdx As Long = ExcludeList.ItemIndex
+    If ItemIdx < 0 Or ItemIdx >= ExcludeList.ItemCount Then Exit Sub
+    Dim AppName As String = ExcludeList.Item(ItemIdx)
+    Dim FoundPos As Long = InStr(EditSettings.ExcludeApps, "|" & AppName & "|")
+    If FoundPos = 0 Then Exit Sub
+    EditSettings.ExcludeApps = Left(EditSettings.ExcludeApps, FoundPos) _
+        & Mid(EditSettings.ExcludeApps, FoundPos + Len(AppName) + 2)
+    If EditSettings.ExcludeApps = "|" Then EditSettings.ExcludeApps = ""
+    FillExcludeList()
+End Sub
+
 Private Sub OnSettingsShow()
     LbSetForegroundWindow(Cast(Any Ptr, SettingsForm.Handle))
 End Sub
@@ -638,7 +729,7 @@ Sub SettingsCreate()
     SectionList.Left = 8 : SectionList.Top = 8
     SectionList.Width = 156 : SectionList.Height = 344
     SectionList.AddItems(Tr("Общие"), Tr("Переключение"), Tr("Горячие клавиши"), Tr("Звуки"), Tr("Автопереключение"), _
-        Tr("Правила переключения"))
+        Tr("Правила переключения"), Tr("Исключения"))
     SectionList.OnClick = @OnSectionClick
 
     PreparePage(GeneralPage)
@@ -647,6 +738,7 @@ Sub SettingsCreate()
     PreparePage(SoundsPage)
     PreparePage(AutoPage)
     PreparePage(RulesPage)
+    PreparePage(ExcludePage)
 
     ' Общие
     PlaceCheck(AutoStartCheck, GeneralPage, Tr("Запускать при старте Windows"), 8)
@@ -813,6 +905,29 @@ Sub SettingsCreate()
     SuggestCountLabel.Parent = RulesPage
     SuggestCountLabel.Left = 296 : SuggestCountLabel.Top = 317
     SuggestCountLabel.Caption = Tr("отмен подряд")
+
+    ' Исключения
+    ExcludeNote.Parent = ExcludePage
+    ExcludeNote.Left = 0 : ExcludeNote.Top = 0
+    ExcludeNote.Width = 420 : ExcludeNote.Height = 44
+    ExcludeNote.AutoSize = 0
+    ExcludeNote.WordWrap = 1
+    ExcludeNote.Caption = Tr("Пока активно окно программы из списка (например, игры), клавиши не ") _
+        & Tr("перехватываются: горячие клавиши, переключение и автопереключение не действуют.")
+    ExcludeList.Parent = ExcludePage
+    ExcludeList.Left = 0 : ExcludeList.Top = 48
+    ExcludeList.Width = 420 : ExcludeList.Height = 210
+    ExcludeEditLabel.Parent = ExcludePage
+    ExcludeEditLabel.Left = 0 : ExcludeEditLabel.Top = 268
+    ExcludeEditLabel.Caption = Tr("Имя exe:")
+    ExcludeEdit.Parent = ExcludePage
+    ExcludeEdit.Left = 70 : ExcludeEdit.Top = 265 : ExcludeEdit.Width = 238
+    PlaceButton(AddExcludeButton, ExcludePage, Tr("Добавить"), 316, 263, 96)
+    PlaceButton(BrowseExcludeButton, ExcludePage, Tr("Обзор..."), 0, 310, 100)
+    PlaceButton(DeleteExcludeButton, ExcludePage, Tr("Удалить"), 108, 310, 100)
+    AddExcludeButton.OnClick = @OnAddExcludeClick
+    BrowseExcludeButton.OnClick = @OnBrowseExcludeClick
+    DeleteExcludeButton.OnClick = @OnDeleteExcludeClick
 
     ' кнопки окна
     PlaceButton(OkButton, SettingsForm, "OK", 356, 360, 75)

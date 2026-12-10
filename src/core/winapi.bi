@@ -132,6 +132,14 @@ Declare Function LbCreateMutex Lib "kernel32" Alias "CreateMutexA" ( _
 Declare Function LbCloseHandle Lib "kernel32" Alias "CloseHandle" ( _
     ByVal ObjectHandle As Any Ptr) As Long
 Declare Function LbGetLastError Lib "kernel32" Alias "GetLastError" () As ULong
+' имя exe процесса (exclude.bi); PROCESS_QUERY_LIMITED_INFORMATION и
+' QueryFullProcessImageName - с Windows Vista
+Const LB_PROCESS_QUERY_LIMITED_INFORMATION = &h1000
+Declare Function LbOpenProcess Lib "kernel32" Alias "OpenProcess" ( _
+    ByVal DesiredAccess As ULong, ByVal InheritHandle As Long, ByVal ProcessId As ULong) As Any Ptr
+Declare Function LbQueryFullProcessImageName Lib "kernel32" Alias "QueryFullProcessImageNameA" ( _
+    ByVal ProcessHandle As Any Ptr, ByVal NameFlags As ULong, ByVal ExeName As ZString Ptr, _
+    ByVal NameSize As ULong Ptr) As Long
 Type LbLastInputInfo
     StructSize As ULong
     InputTime As ULong

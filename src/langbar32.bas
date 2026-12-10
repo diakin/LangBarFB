@@ -57,6 +57,7 @@
 #include once "core/switchkeys.bi"
 #include once "core/autoswitch.bi"
 #include once "core/dictload.bi"
+#include once "core/exclude.bi"
 #include once "ui/gfx.bi"
 #include once "ui/tray.bi"
 #include once "ui/overlay.bi"
@@ -75,6 +76,7 @@ Const MOUSE_CLICK_MSG = LB_WM_APP + 5
 Const SWITCH_SOLO_MSG = LB_WM_APP + 6
 Const SWITCH_LAYOUT_MSG = LB_WM_APP + 7
 Const DICT_DONE_MSG = LB_WM_APP + 8
+Const BYPASS_CHANGE_MSG = LB_WM_APP + 9
 ' двойное нажатие одиночной клавиши - не дольше этого, секунды
 Const DOUBLE_PRESS_SECONDS = 0.4
 Const MAX_LOG_LINES = 300
@@ -239,7 +241,7 @@ End Sub
 Sub OnCaretTimer()
   Dim ForegroundWindow As Any Ptr = LbGetForegroundWindow()
   Dim CaretPos As LbPoint, CaretHeight As Long
-  If Settings.CaretFlag = 0 Or IsOwnOrShellWindow(ForegroundWindow) Or _
+  If Settings.CaretFlag = 0 Or IsOwnOrShellWindow(ForegroundWindow) Or ExcludeIsForeground() Or _
           CaretOfWindow(ForegroundWindow, CaretPos, CaretHeight) = 0 Then
   If OverlayVisible(CaretFlag) Then OverlayHide(CaretFlag)
   Exit Sub
@@ -292,8 +294,9 @@ Sub OnMouseTimer()
     If OverlayVisible(MouseFlag) Then OverlayHide(MouseFlag)
     Exit Sub
   End If
-  ' указатель скрыт (программа прячет его при наборе) - флажок тоже
-  If LbGetCursorInfo(CursorInfo) = 0 Or (CursorInfo.flags And LB_CURSOR_SHOWING) = 0 Or ShownLayout = 0 Then
+  ' указатель скрыт (программа прячет его при наборе) или активна
+  ' программа-исключение - флажок тоже
+  If ExcludeIsForeground() OrElse LbGetCursorInfo(CursorInfo) = 0 Or (CursorInfo.flags And LB_CURSOR_SHOWING) = 0 Or ShownLayout = 0 Then
     If OverlayVisible(MouseFlag) Then OverlayHide(MouseFlag)
     Exit Sub
   End If
@@ -587,6 +590,16 @@ Sub OnAppMessage(ByVal Msg As ULong, ByVal WParam As UInteger)
     OnSwitchLayout(CLng(Cast(Integer, WParam)))
   Case DICT_DONE_MSG
     OnDictDone()
+  Case BYPASS_CHANGE_MSG
+    ' нажатия в программе-исключении в буфер слова не попали: набранное
+    ' до неё - уже не перед кареткой
+    WordBufferReset()
+    WordCaretMoved = 1
+    If WParam Then
+      DebugLog("программа-исключение " & ExeNameOfWindow(LbGetForegroundWindow()) & ": клавиши не перехватываются")
+    Else
+      DebugLog("перехват клавиш снова включён")
+    End If
   Case MOUSE_CLICK_MSG
     ' каретка могла уйти - набранное слово больше не перед ней. Щелчок
     ' по флажку у каретки каретку не двигает (правый - исправляет слово)
@@ -637,6 +650,7 @@ If MainForm.Visible = 0 Then Exit Sub
 LayoutLabel.Caption = "Раскладка окна: " & Current.LanguageCode _
     & " (0x" & Right("0000" & Hex(Current.LanguageId), 4) & "), класс окна: " & Current.WindowClass
 Dim HookState As String = IIf(KbHookHandle <> 0, "хук стоит", "хука нет")
+If KbHookHandle <> 0 AndAlso KbBypassOn Then HookState &= " (выключен: программа-исключение)"
 Dim SinceLast As String = "-"
 If LastEventTick > 0 Then SinceLast = Str(Int((Timer - LastEventTick) * 10) / 10) & " с назад"
 HookLabel.Caption = HookState & ";  вызовов: " & KbHookCalls _
@@ -719,6 +733,7 @@ Sub ApplySettings()
   ConfigApplyAutoStart(Settings.AutoStart)
   HotkeysLoadTable()
   SwitchLoadTable()
+  ExcludeApply()
   SwitchFixLockKeys()
   If Settings.CaretFlag = 0 Then OverlayHide(CaretFlag)
   StartMouseFlag()
@@ -918,6 +933,8 @@ HotkeysStart(TrayWindow, HOTKEY_ACTION_MSG, HOTKEY_CAPTURE_MSG)
 ' общий фильтр хука (горячие клавиши и переключение) ставит SwitchStart
 SwitchStart(SWITCH_SOLO_MSG, SWITCH_LAYOUT_MSG)
 KbMouseHookInstall(MOUSE_CLICK_MSG)
+KbBypassNotifyMessage = BYPASS_CHANGE_MSG
+ExcludeApply()
 
 PollTimer.Interval = 250
 PollTimer.OnTimer = @OnPollTimer
