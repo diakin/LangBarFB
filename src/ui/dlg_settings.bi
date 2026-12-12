@@ -729,7 +729,9 @@ Sub SettingsCreate()
     SectionList.Left = 8 : SectionList.Top = 8
     SectionList.Width = 156 : SectionList.Height = 344
     SectionList.AddItems(Tr("Общие"), Tr("Переключение"), Tr("Горячие клавиши"), Tr("Звуки"), Tr("Автопереключение"), _
-        Tr("Правила переключения"), Tr("Исключения"))
+        Tr("Правила переключения"))
+    ' AddItems RqLcl - не больше шести строк за вызов
+    SectionList.AddItems(Tr("Исключения"))
     SectionList.OnClick = @OnSectionClick
 
     PreparePage(GeneralPage)
