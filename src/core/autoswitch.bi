@@ -55,6 +55,7 @@
 #include once "spell.bi"
 #include once "actions.bi"
 #include once "rules.bi"
+#include once "enterguard.bi"
 
 Const AUTOSWITCH_MAX_KEYS = 40
 ' автоисправление не трогает слова короче (предлоги, сокращения)
@@ -126,11 +127,14 @@ End Function
 
 ' Перепечатывает клавиши буфера WordStart..WordKeyCount-1 (они заняли
 ' ShownChars символов) текстом TargetChars в раскладке TargetIdx, меняет
-' раскладку окна; Break сразу после этого вернёт SourceIdx
+' раскладку окна; Break сразу после этого вернёт SourceIdx. IsTypoFix = 1 -
+' это исправление опечатки (лишние повторы буквы), а не только раскладки.
 Private Sub AutoRetype(ByVal TargetWindow As Any Ptr, ByVal WordStart As Long, ByVal ShownChars As Long, _
         TargetChars() As UShort, ByVal CharCount As Long, ByVal SourceIdx As Long, ByVal TargetIdx As Long, _
-        ByRef LogText As String)
+        ByRef LogText As String, ByVal IsTypoFix As Long = 0)
     ActionBusy = 1
+    ' до нажатий: Enter, нажатый во время перепечатки, тоже задержится
+    EnterGuardNote(TargetWindow, IIf(IsTypoFix <> 0, 0, 1))
     Dim TargetHandle As UInteger = LayoutList(TargetIdx).LayoutHandle
     Dim VirtualKeys() As UShort, ShiftFlags() As Long
     Dim KeyCount As Long = WordKeysFor(WordStart, WordStart + CharCount - 1, TargetHandle, VirtualKeys(), ShiftFlags())
@@ -209,7 +213,7 @@ Private Function AutoFixTripled(ByVal TargetWindow As Any Ptr, ByVal WordStart A
             CutChars(CutCount) = 32
             AutoRetype(TargetWindow, WordStart, ShownCount, CutChars(), CutCount + 1, SourceIdx, LayoutIdx, _
                 "слово «" & SpellAnsiOf(FullChars(), 0, FullCount) & "»: лишние повторы буквы - «" & CutText & "» " _
-                & LayoutList(LayoutIdx).LocaleCode & " есть")
+                & LayoutList(LayoutIdx).LocaleCode & " есть", 1)
             Return 1
         Next
     Next
@@ -237,6 +241,7 @@ End Function
 Private Sub AutoFixApply(ByVal TargetWindow As Any Ptr, ByVal SourceIdx As Long, _
         SourceChars() As UShort, ByVal CharCount As Long)
     Dim FixIdx As Long = FixLayoutIdx
+    EnterGuardNote(TargetWindow, 0)
     If FixConfident = 0 Then LogAction("автоисправление: первый вариант не очевиден, но ставится (FixAlways)")
     FixAuto = 1
     FixShow(0)

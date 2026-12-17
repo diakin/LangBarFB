@@ -382,6 +382,8 @@ Declare Function LbRegCloseKey Lib "advapi32" Alias "RegCloseKey" (ByVal KeyHand
 Declare Function LbPlaySound Lib "winmm" Alias "PlaySoundA" ( _
     ByVal SoundName As ZString Ptr, ByVal ModuleHandle As Any Ptr, ByVal Flags As ULong) As Long
 Declare Function LbMessageBeep Lib "user32" Alias "MessageBeep" (ByVal BeepType As ULong) As Long
+Declare Function LbBeep Lib "kernel32" Alias "Beep" (ByVal Frequency As ULong, ByVal Duration As ULong) As Long
+Declare Sub LbSleep Lib "kernel32" Alias "Sleep" (ByVal Milliseconds As ULong)
 Declare Function LbShellExecute Lib "shell32" Alias "ShellExecuteA" ( _
     ByVal WindowHandle As Any Ptr, ByVal Operation As ZString Ptr, ByVal FileName As ZString Ptr, _
     ByVal Parameters As ZString Ptr, ByVal Directory As ZString Ptr, ByVal ShowCommand As Long) As Any Ptr

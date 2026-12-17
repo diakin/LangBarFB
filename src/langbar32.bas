@@ -58,6 +58,7 @@
 #include once "core/autoswitch.bi"
 #include once "core/dictload.bi"
 #include once "core/exclude.bi"
+#include once "core/enterguard.bi"
 #include once "ui/gfx.bi"
 #include once "ui/tray.bi"
 #include once "ui/overlay.bi"
@@ -77,6 +78,7 @@ Const SWITCH_SOLO_MSG = LB_WM_APP + 6
 Const SWITCH_LAYOUT_MSG = LB_WM_APP + 7
 Const DICT_DONE_MSG = LB_WM_APP + 8
 Const BYPASS_CHANGE_MSG = LB_WM_APP + 9
+Const ENTER_GUARD_MSG = LB_WM_APP + 10
 ' двойное нажатие одиночной клавиши - не дольше этого, секунды
 Const DOUBLE_PRESS_SECONDS = 0.4
 Const MAX_LOG_LINES = 300
@@ -590,6 +592,12 @@ Sub OnAppMessage(ByVal Msg As ULong, ByVal WParam As UInteger)
     OnSwitchLayout(CLng(Cast(Integer, WParam)))
   Case DICT_DONE_MSG
     OnDictDone()
+  Case ENTER_GUARD_MSG
+    ' Enter задержан хуком (enterguard.bi): сигнал, следующий Enter пройдёт
+    OnKeyEvents()
+    EnterGuardBeep()
+    DebugLog("Enter задержан: автоисправлений с прошлого Enter - " & CLng(WParam) _
+      & ", проверьте текст; следующий Enter пройдёт")
   Case BYPASS_CHANGE_MSG
     ' нажатия в программе-исключении в буфер слова не попали: набранное
     ' до неё - уже не перед кареткой
@@ -779,6 +787,7 @@ Const CMD_DEBUG_WINDOW = 107
 Const CMD_DICT_DOWNLOAD = 108
 Const CMD_DICT_MORE = 109
 Const CMD_RESET = 110
+Const CMD_ENTER_CHECK = 111
 
 Private Function CheckedFlag(ByVal IsOn As Long) As ULong
 Return IIf(IsOn, LB_MF_CHECKED, 0)
@@ -790,6 +799,7 @@ Function BuildTrayMenu() As Any Ptr
   LbAppendMenu(MainMenu, LB_MF_SEPARATOR, 0, 0)
   LbAppendMenu(MainMenu, LB_MF_STRING Or CheckedFlag(Settings.AutoSwitch), CMD_AUTOSWITCH, Tr("Автопереключение"))
   LbAppendMenu(MainMenu, LB_MF_STRING Or CheckedFlag(Settings.SoundsOn), CMD_SOUNDS, Tr("Звуковые эффекты"))
+  LbAppendMenu(MainMenu, LB_MF_STRING Or CheckedFlag(Settings.EnterCheck), CMD_ENTER_CHECK, Tr("Проверка текста перед Enter"))
   LbAppendMenu(MainMenu, LB_MF_SEPARATOR, 0, 0)
   LbAppendMenu(MainMenu, LB_MF_STRING, CMD_DICT_DOWNLOAD, Tr("Скачать словари"))
   LbAppendMenu(MainMenu, LB_MF_STRING, CMD_DICT_MORE, Tr("Словари других языков..."))
@@ -823,6 +833,11 @@ Sub OnTrayCommand(ByVal CommandId As Long)
     LbShellExecute(0, "open", DICT_MORE_URL, 0, 0, LB_SW_SHOWNORMAL)
   Case CMD_SOUNDS
     Settings.SoundsOn Xor= 1
+    ConfigSave()
+  Case CMD_ENTER_CHECK
+    ' 2 (и автопереключение) задаётся только в ini; пункт меню включает 1
+    Settings.EnterCheck = IIf(Settings.EnterCheck <> 0, 0, 1)
+    EnterGuardReset()
     ConfigSave()
   Case CMD_ABOUT
     AboutShow()
@@ -932,6 +947,7 @@ End If
 HotkeysStart(TrayWindow, HOTKEY_ACTION_MSG, HOTKEY_CAPTURE_MSG)
 ' общий фильтр хука (горячие клавиши и переключение) ставит SwitchStart
 SwitchStart(SWITCH_SOLO_MSG, SWITCH_LAYOUT_MSG)
+EnterGuardStart(TrayWindow, ENTER_GUARD_MSG)
 KbMouseHookInstall(MOUSE_CLICK_MSG)
 KbBypassNotifyMessage = BYPASS_CHANGE_MSG
 ExcludeApply()

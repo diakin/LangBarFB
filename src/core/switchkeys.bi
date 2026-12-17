@@ -14,6 +14,8 @@
 '  - Левый Shift + Backspace и Ctrl + Caps Lock - как Break (если
 '    включено), как у LangBarXX.
 '
+'  Enter после автоисправлений задерживается (EnterGuardFilter, enterguard.bi).
+'
 '  SwitchFilter вызывается в обработчике хука; сами действия - в главной
 '  программе по сообщениям SwitchSoloMessage и SwitchLayoutMessage.
 '
@@ -29,6 +31,7 @@
 #include once "layouts.bi"
 #include once "hotkeys.bi"
 #include once "sendkeys.bi"
+#include once "enterguard.bi"
 
 Dim Shared SwitchSoloMessage As ULong     ' WParam - номер одиночной клавиши
 Dim Shared SwitchLayoutMessage As ULong   ' WParam - номер раскладки, -1 - следующая
@@ -140,13 +143,17 @@ Function SwitchFilter(ByRef KeyEvent As KbEvent) As Long
 End Function
 
 ' Общий фильтр хука: сначала горячие клавиши (и запись сочетания),
-' потом переключение
+' потом проверка перед Enter, потом переключение
 Function KeyFilterAll(ByRef KeyEvent As KbEvent) As Long
     If HotkeyCaptureMode Then
         SwitchSoloKey = 0
         Return HotkeyFilter(KeyEvent)
     End If
     If HotkeyFilter(KeyEvent) Then
+        SwitchSoloKey = 0
+        Return 1
+    End If
+    If EnterGuardFilter(KeyEvent) Then
         SwitchSoloKey = 0
         Return 1
     End If

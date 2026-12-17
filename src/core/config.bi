@@ -27,7 +27,10 @@
 '             Early - проверять начало слова с третьей буквы (0/1);
 '             Fix - слово, которого нет ни в одном словаре, заменять
 '             первым вариантом исправления Hunspell (0/1);
-'             DictAsked - вопрос о скачивании словарей уже задавали (0/1)
+'             DictAsked - вопрос о скачивании словарей уже задавали (0/1);
+'             EnterCheck - проверка текста перед Enter (enterguard.bi):
+'             0 нет, 1 после исправления опечатки, 2 и после
+'             автопереключения раскладки
 '  [Rules]    Count - число правил переключения; Rule1..RuleN -
 '             «условие,регистр,действие,сочетание»: условие RULE_..., регистр
 '             0 - не учитывать, 1 - учитывать, действие RULE_KEEP /
@@ -133,6 +136,8 @@ Type AppSettings
     AutoFix As Long
     ' 1 - автоисправление ставит первый вариант всегда, 0 - только очевидный
     AutoFixAlways As Long
+    ' проверка текста перед Enter: ENTER_CHECK_... (enterguard.bi)
+    EnterCheck As Long
     DictAsked As Long
     AutoEarly As Long
     MouseFlag As Long
@@ -261,6 +266,8 @@ Sub ConfigLoad()
         .AutoRemember = IniReadFlag("AutoSwitch", "Remember", 1)
         .AutoFix = IniReadFlag("AutoSwitch", "Fix", 0)
         .AutoFixAlways = IniReadFlag("AutoSwitch", "FixAlways", 1)
+        .EnterCheck = ValInt(IniRead("AutoSwitch", "EnterCheck", "1"))
+        If .EnterCheck < 0 Or .EnterCheck > 2 Then .EnterCheck = 1
         .DictAsked = IniReadFlag("AutoSwitch", "DictAsked", 0)
         .AutoEarly = IniReadFlag("AutoSwitch", "Early", 1)
         .MouseFlag = ValInt(IniRead("General", "MouseFlag", Str(MOUSE_FLAG_ON_CHANGE)))
@@ -347,6 +354,7 @@ Sub ConfigSave()
         IniWrite("AutoSwitch", "Remember", Str(.AutoRemember))
         IniWrite("AutoSwitch", "Fix", Str(.AutoFix))
         IniWrite("AutoSwitch", "FixAlways", Str(.AutoFixAlways))
+        IniWrite("AutoSwitch", "EnterCheck", Str(.EnterCheck))
         IniWrite("AutoSwitch", "DictAsked", Str(.DictAsked))
         IniWrite("AutoSwitch", "Early", Str(.AutoEarly))
         IniWrite("General", "MouseFlag", Str(.MouseFlag))
